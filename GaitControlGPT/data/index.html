@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quadruped control</title>
+<p id="battery">Battery: waiting...</p>
+<style>
+*{box-sizing:border-box}body{min-height:100svh;margin:0;display:grid;place-items:center;background:#10232a;color:#eef5f3;font:17px system-ui;text-align:center}
+main{width:min(95vw,680px)}select{font:inherit;padding:.35em;border-radius:.4em}
+.sticks{display:flex;justify-content:space-around;gap:4%;margin:1.5rem auto}
+article{width:45%}h2{font-size:1.05rem}p,output{color:#bfd4cf}
+.pad{position:relative;aspect-ratio:1;border:2px solid #749793;border-radius:50%;touch-action:none;user-select:none;background:linear-gradient(transparent 49.7%,#50716e 50%,transparent 50.3%),linear-gradient(90deg,transparent 49.7%,#50716e 50%,transparent 50.3%),#1d383e}
+.knob{position:absolute;left:50%;top:50%;width:28%;aspect-ratio:1;border-radius:50%;background:#8de3c3;translate:-50% -50%;pointer-events:none}
+[hidden]{display:none!important}.pad:focus-visible{outline:3px solid white}
+</style>
+<main><h1>Quadruped control</h1>
+<label>Mode <select id="mode"><option value="walk">Walk</option><option value="body">Body control</option><option value="balance">Auto balance</option></select></label>
+<label id="axesLabel" hidden>Axes <select id="axes"><option value="plane">XY / roll and pitch</option><option value="extra">Height / yaw</option></select></label>
+<p id="help"></p>
+<div class="sticks" id="sticks">
+<article><h2 id="leftLabel"></h2><div id="left" class="pad" tabindex="0" role="group" aria-labelledby="leftLabel"><div class="knob"></div></div></article>
+<article><h2 id="rightLabel"></h2><div id="right" class="pad" tabindex="0" role="group" aria-labelledby="rightLabel"><div class="knob"></div></div></article>
+</div><output id="status" aria-live="polite"></output></main>
+<script>
+async function updateBattery() {
+  try {
+    const response = await fetch('/battery', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1000)
+    });
+
+    if (!response.ok) throw new Error();
+
+    const battery = await response.json();
+
+    el('battery').textContent =
+      `Battery: ${battery.voltage.toFixed(2)} V | ${battery.percent}%`;
+  } catch {
+    el('battery').textContent = 'Battery unavailable';
+  }
+}
+
+setInterval(updateBattery, 3000);
+updateBattery();
+const el = id => document.getElementById(id);
+const mode = el('mode'), axes = el('axes');
+function joystick(id) {
+  const pad = el(id), knob = pad.firstElementChild;
+  const stick = {x:0, y:0};
+  let pointer = null;
+  function position(x,y) {
+    const length = Math.hypot(x,y);
+    stick.x = length < .18 ? 0 : x/Math.max(1,length);
+    stick.y = length < .18 ? 0 : y/Math.max(1,length);
+    knob.style.transform = 'translate('+stick.x*pad.clientWidth*.36+'px,'+stick.y*pad.clientWidth*.36+'px)';
+  }
+  function drag(event) {
+    const box = pad.getBoundingClientRect();
+    position((event.clientX-box.left-box.width/2)/(box.width*.36),
+             (event.clientY-box.top-box.height/2)/(box.height*.36));
+  }
+  stick.reset = () => {pointer=null;position(0,0);};
+  pad.onpointerdown = e => {if(pointer!==null)return;pointer=e.pointerId;pad.setPointerCapture(pointer);drag(e);send();};
+  pad.onpointermove = e => {if(pointer===e.pointerId)drag(e);};
+  pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = e => {
+    if(pointer===e.pointerId){stick.reset();send();}
+  };
+  const keys={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+  pad.onkeydown=e=>{if(keys[e.key]){e.preventDefault();position(...keys[e.key]);if(!e.repeat)send();}};
+  pad.onkeyup=e=>{if(keys[e.key]){stick.reset();send();}};
+  pad.onblur=()=>{if(pointer===null){stick.reset();send();}};
+  return stick;
+}
+const left=joystick('left'), right=joystick('right');
+function packet() {
+  const cmd={mode:mode.value,forward:0,left:0,up:0,roll:0,pitch:0,yaw:0};
+  if(cmd.mode==='walk'){
+    const length=Math.hypot(left.x,left.y);
+    if(length){cmd.forward=-left.y/length;cmd.left=-left.x/length;}
+    cmd.yaw=-right.x;
+  } else if(cmd.mode==='body'){
+    if(axes.value==='plane'){
+      cmd.forward=-left.y;cmd.left=-left.x;cmd.roll=right.x;cmd.pitch=right.y;
+    } else {cmd.up=-left.y;cmd.yaw=-right.x;}
+  }
+  return new URLSearchParams(cmd).toString();
+}
+let busy=false, pending=false;
+async function send(){
+  if(document.hidden)return;
+  if(busy){pending=true;return;}
+  busy=true;pending=false;
+  try {
+    const response=await fetch('/drive?'+packet(),{method:'POST',signal:AbortSignal.timeout(600)});
+    el('status').value=response.ok?'Controller connected':await response.text();
+  } catch {el('status').value='Controller unavailable';}
+  finally {busy=false;if(pending)send();}
+}
+function reset(){left.reset();right.reset();}
+function refresh(){
+  reset();
+  const body=mode.value==='body', balance=mode.value==='balance', extra=body && axes.value==='extra';
+  el('axesLabel').hidden=!body;el('sticks').hidden=balance;
+  el('leftLabel').textContent=body?(extra?'Height':'Translate body'):'Walk direction';
+  el('rightLabel').textContent=body?(extra?'Yaw':'Roll / pitch'):'Turn left / right';
+  el('help').textContent=balance?'Standing roll and pitch correction uses the MPU6050.':
+    extra?'Left up/down adjusts height. Right left/right adjusts yaw.':
+    body?'Shift with the left stick. Tilt with the right. Release to center.':
+    'Use either stick or hold both to walk and turn.';
+  send();
+}
+mode.onchange=axes.onchange=refresh;
+window.onblur=()=>{reset();send();};
+document.onvisibilitychange=()=>{reset();if(!document.hidden)send();};
+setInterval(send,150);refresh();
+</script></html>
