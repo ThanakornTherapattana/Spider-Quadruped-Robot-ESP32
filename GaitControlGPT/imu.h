@@ -12,6 +12,7 @@ extern float KalmanAngleX, KalmanUncertaintyAngleX;
 extern float KalmanAngleY, KalmanUncertaintyAngleY;
 
 void kalman_1d(float& state, float& uncertainty, float rate, float measurement);
-void gyro_signals();
+bool gyro_signals();
+bool sampleAttitude();
 void bodyBalance(Pose& current, Pose& target);
 bool initMPU();

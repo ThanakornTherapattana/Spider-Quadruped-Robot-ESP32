@@ -43,6 +43,8 @@ const float MAX_MOVE_PER_TICK_MM  = 1.0;
 const float MAX_TURN_PER_TICK_DEG = 0.5;
 
 // The auto balance for the robot.
+const float ROLL_BIAS = -1.825;
+const float PITCH_BIAS = -3.218;
 const float MAX_TILT = 20.0;
 const float MIN_TILT = 0.8;
 const float KP_BALANCE = 0.02;

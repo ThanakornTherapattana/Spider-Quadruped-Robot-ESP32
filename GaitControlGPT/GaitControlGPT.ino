@@ -3,6 +3,7 @@
 #include "imu.h"
 #include "WebControl.h"
 #include "Battery.h"
+#include "Telemetry.h"
 
 uint32_t lastTick = 0;
 bool gaitEnabled = false;
@@ -72,6 +73,13 @@ bool updateRobot(const ControlInput& input) {
   return updatePose(currentPose, targetPose);
 }
 
+const char* telemetryMode() {
+  if (!gaitEnabled) return "fault";
+  if (activeMode == ControlMode::Balance) return "balance";
+  if (activeMode == ControlMode::Body) return "body";
+  return gaitAtRest() ? "standing" : "walking";
+}
+
 void loop() {
   const ControlInput input = updateWebControl(gaitEnabled, imuAvailable);
 
@@ -79,8 +87,14 @@ void loop() {
   if (now - lastTick >= TICK_MS) {
     lastTick = now;
 
+    // Timestamp and label the measurement before issuing this tick's motion.
+    const bool freshAttitude = imuAvailable && sampleAttitude();
+    if (freshAttitude) {
+      recordAttitude({now, telemetryMode(), KalmanAngleX, KalmanAngleY});
+    }
     getBatteryLevel();
 
+    if (!freshAttitude && input.mode == ControlMode::Balance) return;
     if (gaitEnabled && !updateRobot(input)) {
       gaitEnabled = false;
       Serial.println("Gait stopped: IK target rejected");

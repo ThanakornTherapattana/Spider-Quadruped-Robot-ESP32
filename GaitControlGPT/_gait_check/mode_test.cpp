@@ -5,6 +5,11 @@ SerialMock Serial;
 Leg legs[4]={{nullptr,0,0,0,-45,HIP_OFFSET,-HIP_OFFSET},{nullptr,0,0,0,45,HIP_OFFSET,HIP_OFFSET},{nullptr,0,0,0,-135,-HIP_OFFSET,-HIP_OFFSET},{nullptr,0,0,0,135,-HIP_OFFSET,HIP_OFFSET}};
 void writeLeg(const Leg&,const JointAngles&){}
 void initLegs(){}
+void initBattery(){}
+void getBatteryLevel(){}
+bool sampleAttitude(){return true;}
+float KalmanAngleX=0, KalmanAngleY=0;
+void recordAttitude(const AttitudeSample&){}
 bool initMPU(){return true;}
 bool beginWebControl(const char*,const char*){return true;}
 ControlInput updateWebControl(bool,bool){return {};}

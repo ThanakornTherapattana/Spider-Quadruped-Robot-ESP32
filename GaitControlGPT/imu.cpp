@@ -26,9 +26,9 @@ void kalman_1d(float& state, float& uncertainty, float rate, float measurement) 
   uncertainty = (1 - gain) * uncertainty;
 }
 
-void gyro_signals(){
+bool gyro_signals(){
   sensors_event_t a, g, temp;
-  mpu.getEvent(&a, &g, &temp);
+  if (!mpu.getEvent(&a, &g, &temp)) return false;
   rateX = -(g.gyro.x*RAD_TO_DEG-biasX);
   rateY = -(g.gyro.y*RAD_TO_DEG-biasY);
   rateZ = g.gyro.z*RAD_TO_DEG-biasZ;
@@ -37,16 +37,20 @@ void gyro_signals(){
   accY = -(a.acceleration.y)/10;
   accZ = (a.acceleration.z)/10;
 
-  angleX = atan2(accY,accZ)* RAD_TO_DEG;
-  angleY = atan2(-accX,accZ)* RAD_TO_DEG;
+  angleX = atan2(accY,accZ)* RAD_TO_DEG - ROLL_BIAS;
+  angleY = atan2(-accX,accZ)* RAD_TO_DEG - PITCH_BIAS;
+  return isfinite(angleX) && isfinite(angleY) && isfinite(rateX) && isfinite(rateY);
 }
 
-void bodyBalance(Pose& current, Pose& target){
-  //get angle and kalman filter output
-  gyro_signals();
+bool sampleAttitude(){
+  if (!gyro_signals()) return false;
   kalman_1d(KalmanAngleX, KalmanUncertaintyAngleX, rateX, angleX);
   kalman_1d(KalmanAngleY, KalmanUncertaintyAngleY, rateY, angleY);
 
+  return true;
+}
+
+void bodyBalance(Pose& current, Pose& target){
   float roll_error = KalmanAngleX;
   float pitch_error = KalmanAngleY;
   float roll_rate = rateX;
